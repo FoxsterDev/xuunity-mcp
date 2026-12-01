@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Fixed
+
+- A batchmode run that ended with `EditorApplication.Exit` could abort with
+  exit code 134 after its work had succeeded, so a passing compile check was
+  reported as failed. The log showed `Fatal Error! GetManagerFromContext:
+  pointer to object of manager 'MonoManager' is NULL` right after `Cleanup
+  mono`. The package hashes compiled editor inputs on a background task after
+  each domain load and compilation, and that task wrote its
+  `Library/XUUnityLightMcp/state/editor_input_snapshot.json` with
+  `JsonUtility.ToJson`, a Unity API, while Unity was tearing down the scripting
+  runtime. The task now serialises the file in plain .NET, and it is cancelled
+  and awaited (up to 2 s) on `EditorApplication.quitting`,
+  `AssemblyReloadEvents.beforeAssemblyReload` and domain unload, so it no longer
+  touches Unity during quit or reload. The file format is unchanged. EditMode
+  tests cover the new serialiser and a cancelled build, and a host contract
+  test keeps Unity APIs out of the background path.
+
 ## 0.3.91
 
 Release tag: `v0.3.91`

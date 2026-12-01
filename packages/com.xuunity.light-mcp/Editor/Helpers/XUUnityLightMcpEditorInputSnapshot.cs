@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.Compilation;
@@ -59,6 +60,7 @@ namespace XUUnity.LightMcp.Editor.Helpers
         const string PersistedFileName = "editor_input_snapshot.json";
         const int ChangedPathLimit = 8;
         const int PendingWaitMilliseconds = 3000;
+        const int ShutdownWaitMilliseconds = 2000;
 
         static readonly HashSet<string> EditorInputExtensions = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -70,6 +72,7 @@ namespace XUUnity.LightMcp.Editor.Helpers
 
         static readonly object Gate = new();
         static readonly object PersistGate = new();
+        static readonly CancellationTokenSource ShutdownSource = new();
         static Snapshot Current;
         static Task<Snapshot> PendingBuild;
         static int BuildSequence;
@@ -90,6 +93,9 @@ namespace XUUnity.LightMcp.Editor.Helpers
                 return;
             }
 
+            EditorApplication.quitting += StopPendingBuild;
+            AssemblyReloadEvents.beforeAssemblyReload += StopPendingBuild;
+            AppDomain.CurrentDomain.DomainUnload += OnDomainUnload;
             var basisUtc = ResolveDomainBasisUtc(SessionState.GetString(CompileStartedSessionKey, ""), DateTime.UtcNow);
             var outcome = SessionState.GetString(CompileOutcomeSessionKey, CompileOutcomeUnknown);
             StartBuild(XUUnityLightMcpFileIpcPaths.ProjectRootPath, basisUtc, TriggerDomainLoad, outcome, 0);
@@ -121,6 +127,38 @@ namespace XUUnity.LightMcp.Editor.Helpers
             }
 
             return domainLoadedUtc;
+        }
+
+        static void OnDomainUnload(object sender, EventArgs args)
+        {
+            StopPendingBuild();
+        }
+
+        internal static void StopPendingBuild()
+        {
+            Task<Snapshot> pending;
+            lock (Gate)
+            {
+                if (!ShutdownSource.IsCancellationRequested)
+                {
+                    ShutdownSource.Cancel();
+                }
+
+                pending = PendingBuild;
+            }
+
+            if (pending == null || pending.IsCompleted)
+            {
+                return;
+            }
+
+            try
+            {
+                pending.Wait(ShutdownWaitMilliseconds);
+            }
+            catch (AggregateException)
+            {
+            }
         }
 
         static void OnCompilationStarted(object context)
@@ -163,8 +201,14 @@ namespace XUUnity.LightMcp.Editor.Helpers
             var editorPid = ResolveEditorPid();
             lock (Gate)
             {
+                if (ShutdownSource.IsCancellationRequested)
+                {
+                    return;
+                }
+
                 var sequence = ++BuildSequence;
-                PendingBuild = Task.Run(() => Build(projectRoot, basisUtc, trigger, outcome, errorCount, editorPid, sequence));
+                var token = ShutdownSource.Token;
+                PendingBuild = Task.Run(() => Build(projectRoot, basisUtc, trigger, outcome, errorCount, editorPid, sequence, token));
             }
         }
 
@@ -181,16 +225,22 @@ namespace XUUnity.LightMcp.Editor.Helpers
             }
         }
 
-        static Snapshot Build(
+        internal static Snapshot Build(
             string projectRoot,
             DateTime basisUtc,
             string trigger,
             string outcome,
             int errorCount,
             int editorPid,
-            int sequence)
+            int sequence,
+            CancellationToken cancellationToken)
         {
-            var snapshot = CaptureSnapshot(projectRoot, basisUtc);
+            var snapshot = CaptureSnapshot(projectRoot, basisUtc, cancellationToken);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return null;
+            }
+
             lock (Gate)
             {
                 if (sequence == BuildSequence)
@@ -201,7 +251,8 @@ namespace XUUnity.LightMcp.Editor.Helpers
 
             lock (PersistGate)
             {
-                if (sequence > PersistedSequence
+                if (!cancellationToken.IsCancellationRequested
+                    && sequence > PersistedSequence
                     && TryPersist(PersistedSnapshotPath(projectRoot), ToPersisted(snapshot, trigger, outcome, errorCount, editorPid)))
                 {
                     PersistedSequence = sequence;
@@ -246,7 +297,7 @@ namespace XUUnity.LightMcp.Editor.Helpers
         {
             try
             {
-                XUUnityLightMcpAtomicFileWriter.WriteAllText(path, UnityEngine.JsonUtility.ToJson(persisted));
+                XUUnityLightMcpAtomicFileWriter.WriteAllText(path, ToJson(persisted));
                 return true;
             }
             catch (Exception)
@@ -255,11 +306,52 @@ namespace XUUnity.LightMcp.Editor.Helpers
             }
         }
 
-        internal static Snapshot CaptureSnapshot(string projectRoot, DateTime basisUtc)
+        internal static string ToJson(XUUnityLightMcpPersistedEditorInputSnapshot persisted)
+        {
+            var root = LightJsonNode.ObjectNode();
+            root.Object["schema_version"] = Number(persisted.schema_version);
+            root.Object["trigger"] = LightJsonNode.String(persisted.trigger);
+            root.Object["basis_utc"] = LightJsonNode.String(persisted.basis_utc);
+            root.Object["captured_utc"] = LightJsonNode.String(persisted.captured_utc);
+            root.Object["editor_pid"] = Number(persisted.editor_pid);
+            root.Object["compile_outcome"] = LightJsonNode.String(persisted.compile_outcome);
+            root.Object["compile_error_count"] = Number(persisted.compile_error_count);
+            root.Object["input_count"] = Number(persisted.input_count);
+            root.Object["paths"] = StringArray(persisted.paths);
+            root.Object["hashes"] = StringArray(persisted.hashes);
+            root.Object["dirty_at_capture"] = StringArray(persisted.dirty_at_capture);
+            return root.ToJson();
+        }
+
+        static LightJsonNode Number(int value)
+        {
+            return new LightJsonNode { Kind = LightJsonKind.Number, NumberValue = value.ToString(CultureInfo.InvariantCulture) };
+        }
+
+        static LightJsonNode StringArray(List<string> values)
+        {
+            var node = LightJsonNode.ArrayNode();
+            if (values != null)
+            {
+                foreach (var value in values)
+                {
+                    node.Array.Add(LightJsonNode.String(value));
+                }
+            }
+
+            return node;
+        }
+
+        internal static Snapshot CaptureSnapshot(string projectRoot, DateTime basisUtc, CancellationToken cancellationToken = default)
         {
             var snapshot = new Snapshot { BasisUtc = basisUtc };
             foreach (var path in EnumerateInputs(ResolveInputRoots(projectRoot)))
             {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+
                 var relative = MakeRelative(projectRoot, path);
                 try
                 {
@@ -299,7 +391,7 @@ namespace XUUnity.LightMcp.Editor.Helpers
                 {
                     if (pending.Wait(PendingWaitMilliseconds))
                     {
-                        snapshot = pending.Result;
+                        snapshot = pending.Result ?? snapshot;
                     }
                     else if (snapshot == null)
                     {

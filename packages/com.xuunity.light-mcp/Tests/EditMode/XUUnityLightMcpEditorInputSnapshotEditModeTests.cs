@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using NUnit.Framework;
 using UnityEngine;
 using XUUnity.LightMcp.Editor.Bridge;
@@ -187,6 +188,57 @@ namespace XUUnity.LightMcp.Tests.EditMode
             var boardIndex = read.paths.IndexOf("Assets/Scripts/Board.cs");
             Assert.That(read.hashes[boardIndex], Is.EqualTo(snapshot.Hashes["Assets/Scripts/Board.cs"]));
             Assert.That(read.dirty_at_capture, Is.EqualTo(new[] { "Assets/Scripts/Dirty.cs" }));
+        }
+
+        [Test]
+        public void PersistedJsonIsBuiltWithoutJsonUtilityAndEscapesPaths()
+        {
+            var persisted = new XUUnityLightMcpPersistedEditorInputSnapshot
+            {
+                trigger = XUUnityLightMcpEditorInputSnapshot.TriggerDomainLoad,
+                basis_utc = "2026-11-05T16:45:00.0000000Z",
+                editor_pid = 77,
+                compile_error_count = 1,
+                input_count = 2,
+            };
+            persisted.paths.Add("Assets/Q\"uote\\Back.cs");
+            persisted.paths.Add("Assets/Ünïcode\tTab.cs");
+            persisted.hashes.Add("1:af63dc4c8601ec8c");
+            persisted.hashes.Add("6:85944171f73967e8");
+
+            var json = XUUnityLightMcpEditorInputSnapshot.ToJson(persisted);
+            var read = JsonUtility.FromJson<XUUnityLightMcpPersistedEditorInputSnapshot>(json);
+
+            Assert.That(read.schema_version, Is.EqualTo(1));
+            Assert.That(read.trigger, Is.EqualTo("domain_load"));
+            Assert.That(read.editor_pid, Is.EqualTo(77));
+            Assert.That(read.compile_outcome, Is.EqualTo("unknown"));
+            Assert.That(read.compile_error_count, Is.EqualTo(1));
+            Assert.That(read.input_count, Is.EqualTo(2));
+            CollectionAssert.AreEqual(persisted.paths, read.paths);
+            CollectionAssert.AreEqual(persisted.hashes, read.hashes);
+            Assert.That(read.dirty_at_capture, Is.Empty);
+        }
+
+        [Test]
+        public void ShutdownCancelledBuildNeitherPublishesNorPersists()
+        {
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+
+            var snapshot = XUUnityLightMcpEditorInputSnapshot.Build(
+                _root,
+                CompiledUtc,
+                XUUnityLightMcpEditorInputSnapshot.TriggerCompilationFinished,
+                XUUnityLightMcpEditorInputSnapshot.CompileOutcomeSucceeded,
+                0,
+                4242,
+                0,
+                cancelled.Token);
+
+            Assert.That(snapshot, Is.Null);
+            Assert.That(File.Exists(XUUnityLightMcpEditorInputSnapshot.PersistedSnapshotPath(_root)), Is.False);
+            Assert.That(XUUnityLightMcpEditorInputSnapshot.CaptureSnapshot(_root, CompiledUtc, cancelled.Token).Hashes, Is.Empty);
         }
 
         [Test]
