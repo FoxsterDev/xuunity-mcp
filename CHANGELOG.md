@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 0.3.92
+
+Release tag: `v0.3.92`
+
+Current Git UPM install URL:
+
+```text
+https://github.com/FoxsterDev/xuunity-mcp.git?path=/packages/com.xuunity.light-mcp#v0.3.92
+```
+
+Batch scripts that compile a project and then call `EditorApplication.Exit`
+could end with exit code 134 even though the compile had passed, so CI and
+multi-project checks reported failures that were not there. This release stops
+the package's background snapshot task from calling Unity while the editor
+shuts down or reloads scripts.
+
+### Changed
+
+- Released `v0.3.92` package metadata, server metadata, package manifests, and Git UPM examples.
+- Only the Unity package (C#) changed; the host server logic is the same as in
+  `v0.3.91`.
+
 ### Fixed
 
 - A batchmode run that ended with `EditorApplication.Exit` could abort with
