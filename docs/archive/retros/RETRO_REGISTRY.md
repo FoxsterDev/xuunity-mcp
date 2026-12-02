@@ -1,7 +1,7 @@
 # XUUnity Light Unity MCP Public Retro Registry
 
 Status: active public registry
-Last triage: 2026-11-26 (intake of RG-73..RG-80); previous 2026-11-24 (`v0.3.91` intake of RG-54..RG-72)
+Last triage: 2026-12-27 (intake of RG-81..RG-86); previous 2026-11-26 (intake of RG-73..RG-80)
 Current release: `v0.3.91`
 
 Update this file whenever a public-safe MCP retro is added, moved, renamed, or
@@ -41,6 +41,24 @@ own owner registries, not in this public table.
 - `Completed Public History` is the place to find reusable lessons already
   implemented, applied, superseded, or retained only for history.
 - Prompt templates are listed separately and are not backlog items.
+
+## Intake 2026-12-27 (retro rows RG-81..RG-86, checked against `v0.3.92`)
+
+- One new public retro, the twin of a host-private chat retro from
+  2026-12-27 with project details removed:
+  - `2026-12-27_long_batch_session_failure_reporting_chat_retro.md`
+    (RG-81..RG-86): 131 closed-Editor player builds, 5 failed on C# errors. The
+    lane was stable; the compact failure answer had no reason and was not JSON.
+- All six rows are open.
+
+| ID | Retro | Priority | Status | Finding and fix or next step |
+| --- | --- | --- | --- | --- |
+| RG-81 | Long batch session | P1 trust | open | A script error ends as `unity_outcome: unknown` with an empty `top_actionable_error`; compact output drops `log_excerpt_hint`. Next: reuse `compile_error_lines_from_log` on this run's log and return `script_compile_failed`. |
+| RG-82 | Long batch session | P1 contract | open | With `--json-only` Unity's own "Aborting batchmode" text reaches stdout before the JSON, because the child inherits stdout. Next: redirect the child's stdout. |
+| RG-83 | Long batch session | P1 trust | open | `resolve_workspace_root` starts at the project's parent, so a project that is its own nested repository is never scanned while `new_dirty_count` says 0. Next: start at the project; add `scanned_repository` and `untracked_scanned: false`. |
+| RG-84 | Long batch session | P2 safety | open | A failed build leaves an earlier player at the output path without a warning. Next: `output_artifact` with `produced_by_this_run`. |
+| RG-85 | Long batch session | P2 clarity | open | Compact `result_file` can name a file that was never written. Next: `result_file_written`. |
+| RG-86 | Long batch session | P3 privacy | open | The cached licence verdict copies another project's probe log path into summaries. Next: cache age and basis only. |
 
 ## Intake 2026-11-26 (retro rows RG-73..RG-80, checked against `v0.3.91`)
 

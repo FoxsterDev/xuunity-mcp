@@ -3,7 +3,8 @@
 The snapshot is hashed and persisted on a thread-pool task. A Unity API call on
 that path aborts the editor when Mono is torn down under it (batchmode
 EditorApplication.Exit ended in exit 134 inside JsonUtility.ToJson), so the
-background path stays pure .NET and is cancelled before quit or domain unload.
+background path stays pure .NET (test_editor_background_thread_contract.py) and
+is cancelled before quit or domain unload.
 """
 
 import re
@@ -18,32 +19,6 @@ SNAPSHOT_SOURCE = (
     / "Editor"
     / "Helpers"
     / "XUUnityLightMcpEditorInputSnapshot.cs"
-)
-BACKGROUND_METHODS = (
-    "Build",
-    "CaptureSnapshot",
-    "ToPersisted",
-    "TryPersist",
-    "ToJson",
-    "Number",
-    "StringArray",
-    "ResolveInputRoots",
-    "ReadLocalPackagePaths",
-    "AddRoot",
-    "EnumerateInputs",
-    "HashFile",
-    "MakeRelative",
-)
-UNITY_API_MARKERS = (
-    "UnityEngine",
-    "JsonUtility",
-    "EditorJsonUtility",
-    "EditorApplication",
-    "SessionState",
-    "EditorPrefs",
-    "AssetDatabase",
-    "Debug.",
-    "Application.",
 )
 
 
@@ -66,12 +41,6 @@ def method_body(source: str, name: str) -> str:
 class EditorInputSnapshotShutdownContractTest(unittest.TestCase):
     def setUp(self) -> None:
         self.source = SNAPSHOT_SOURCE.read_text(encoding="utf-8")
-
-    def test_background_path_calls_no_unity_api(self) -> None:
-        for name in BACKGROUND_METHODS:
-            body = method_body(self.source, name)
-            for marker in UNITY_API_MARKERS:
-                self.assertNotIn(marker, body, f"{name} touches {marker} off the main thread")
 
     def test_pending_build_is_stopped_before_quit_and_domain_unload(self) -> None:
         self.assertIn("EditorApplication.quitting += StopPendingBuild;", self.source)

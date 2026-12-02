@@ -1,6 +1,6 @@
 ---
 name: editor-main-thread
-description: Rules for C# bridge code that runs on the Unity editor main thread (heartbeat, request pump, transport, scenario ticks) — the bridge must be invisible in the editor, so no sleeping, no unbounded blocking I/O, and fallback-over-wait on contention.
+description: Rules for C# bridge code that runs on the Unity editor main thread (heartbeat, request pump, transport, scenario ticks) — the bridge must be invisible in the editor, so no sleeping, no unbounded blocking I/O, fallback-over-wait on contention, and no Unity API on worker threads.
 ---
 
 # Editor Main-Thread Guidelines
@@ -34,3 +34,9 @@ Everything the bridge does per tick runs on the editor main thread: `XUUnityLigh
 ## 5. Keep the Hot Path Allocation-Light
 
 Per-tick allocations add up at editor frame rates. Resolve once and cache what cannot change within a domain (`WriteHeartbeat` caches the editor pid instead of allocating `Process.GetCurrentProcess()` every heartbeat); expensive probes are memory-cached and refreshed on invalidation, not per tick (`XUUnityLightMcpHealthProbe.EnsureCurrentReport`).
+
+## 6. Work That Leaves the Tick
+
+- Code on a worker (`Task.Run`, `ThreadPool`, the `AcceptLoop` thread) calls no Unity API, including `JsonUtility`, which Unity allows off the main thread: at quit or script reload Unity tears the scripting runtime down under a running worker, and a native call there aborts the editor (`v0.3.92`: batchmode exit 134 inside `JsonUtility.ToJson` from `XUUnityLightMcpEditorInputSnapshot`). Read Unity state on the main thread before dispatch; serialise with `LightJsonNode` and parse with `XUUnityLightMcpLightJsonParser`.
+- Cancel and await such work on `EditorApplication.quitting`, `AssemblyReloadEvents.beforeAssemblyReload` and `AppDomain.CurrentDomain.DomainUnload` (`XUUnityLightMcpEditorInputSnapshot.StopPendingBuild` is the reference). The wait blocks the main thread once and is bounded (2 s), which rule 2 allows; a cancelled task publishes and persists nothing.
+- `tests/test_editor_background_thread_contract.py` sweeps the package: each background entry point is registered with the methods it reaches, and those bodies may not name Unity APIs. A new worker fails the test until it is registered. `OPEN_EXCEPTIONS` lists the known violations still to fix (TCP loopback request parsing and early error replies use `JsonUtility` on the thread pool); remove an entry when its fix lands, and never add one for new code.
