@@ -1045,7 +1045,9 @@ compile, reopen recovery command, instead of running to the timeout.
 With the editor closed, `ensure-ready --open-editor` first compares the
 compile inputs with the snapshot the package wrote after its last compile; if
 content changed it runs a batch compile and refuses to open the GUI editor on
-red (`editor_open_refused_compile_red`). Pass `--compile-preflight off` to skip.
+red (`editor_open_refused_compile_red`). The compile covers only the active build
+target recorded in the package's capabilities report, the one the GUI open
+compiles. Pass `--compile-preflight off` to skip.
 `unity_asset_snapshot` reads the serialized fields of a ScriptableObject or
 any other main asset as depth-limited path/type/value rows, so a configuration
 question is answered without Play Mode or asset YAML.

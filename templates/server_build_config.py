@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+BUILD_CONFIG_MATRIX_TARGETS = ("Android", "iOS")
+
 
 def resolve_build_config_asset_path(project_root: Path, build_config_asset: str | None, tool_error_type: type[Exception]) -> Path:
     if build_config_asset:
@@ -117,8 +119,8 @@ def build_compile_matrix_args_from_build_config(
     asset_path = resolve_build_config_asset_path(project_root, build_config_asset, tool_error_type)
     profiles = parse_unity_build_config_profiles(asset_path, tool_error_type)
 
-    selected_targets = requested_targets or ["Android", "iOS"]
-    invalid_targets = [target for target in selected_targets if target not in {"Android", "iOS"}]
+    selected_targets = requested_targets or list(BUILD_CONFIG_MATRIX_TARGETS)
+    invalid_targets = [target for target in selected_targets if target not in BUILD_CONFIG_MATRIX_TARGETS]
     if invalid_targets:
         raise tool_error_type("invalid_targets", f"Unsupported targets: {', '.join(invalid_targets)}")
 

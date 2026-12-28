@@ -21,6 +21,7 @@ import server
 import server_batch_recovery
 import server_cli_bridge_commands
 import server_editor_input_snapshot as snapshot_module
+from server_capability_generation import capability_report_path
 from server_core import ToolInvocationError
 
 COMPILED_EPOCH = 1_800_000_000.0
@@ -308,6 +309,65 @@ class PreflightVerdictTests(SnapshotFixture):
         self.assertEqual("build_config_asset_not_found", preflight["compile_probe_fallback_reason"])
         self.assertEqual("batch_compile_host_standalone", preflight["compile_probe_lane"])
         self.assertEqual("StandaloneOSX", probe.call_args_list[1].kwargs["fallback_target"])
+        self.assertEqual("", probe.call_args_list[0].kwargs["target"])
+        self.assertEqual("", preflight["compile_probe_target"])
+        self.assertEqual("none", preflight["compile_probe_target_source"])
+
+    def write_capabilities_report(self, text: str) -> None:
+        write(capability_report_path(self.root), text)
+
+    def changed_code_preflight(self, *probes: dict) -> tuple[dict, mock.Mock]:
+        write(self.root / "Assets/Scripts/Board.cs", "class Board {}")
+        self.persist()
+        write(self.root / "Assets/Scripts/Board.cs", "class Board { }", COMPILED_EPOCH + 600)
+        probe = mock.Mock(side_effect=list(probes))
+        with mock.patch.object(server_batch_recovery, "run_batch_build_config_compile_matrix_probe", probe), \
+                mock.patch.object(server_batch_recovery, "host_standalone_build_target", return_value="StandaloneOSX"):
+            return server_batch_recovery.run_editor_open_compile_preflight(self.root, timeout_ms=1000), probe
+
+    def test_the_matrix_probe_compiles_only_the_active_target_from_the_capabilities_report(self) -> None:
+        self.write_capabilities_report(json.dumps({"probe_version": 4, "active_build_target": "Android"}))
+        preflight, probe = self.changed_code_preflight(self.probe(succeeded=True))
+        probe.assert_called_once()
+        self.assertEqual("Android", probe.call_args.kwargs["target"])
+        self.assertNotIn("fallback_target", probe.call_args.kwargs)
+        self.assertEqual("green", preflight["verdict"])
+        self.assertEqual("batch_build_config_compile_matrix", preflight["compile_probe_lane"])
+        self.assertEqual("Android", preflight["compile_probe_target"])
+        self.assertEqual("capabilities_report", preflight["compile_probe_target_source"])
+
+    def test_a_missing_or_unusable_capabilities_report_keeps_the_full_matrix(self) -> None:
+        for report_text in (None, "{\"active_build_target\": \"And", "[\"Android\"]", json.dumps({"active_build_target": 5}),
+                            json.dumps({"active_build_target": "  "})):
+            with self.subTest(report_text=report_text):
+                if report_text is not None:
+                    self.write_capabilities_report(report_text)
+                preflight, probe = self.changed_code_preflight(self.probe(succeeded=True))
+                probe.assert_called_once()
+                self.assertEqual("", probe.call_args.kwargs["target"])
+                self.assertEqual("", preflight["compile_probe_target"])
+                self.assertEqual("none", preflight["compile_probe_target_source"])
+                self.assertEqual("batch_build_config_compile_matrix", preflight["compile_probe_lane"])
+
+    def test_an_active_target_outside_the_matrix_is_batch_compiled_directly(self) -> None:
+        self.write_capabilities_report(json.dumps({"active_build_target": "StandaloneWindows64"}))
+        preflight, probe = self.changed_code_preflight(self.probe(succeeded=True))
+        probe.assert_called_once()
+        self.assertEqual("StandaloneWindows64", probe.call_args.kwargs["fallback_target"])
+        self.assertEqual("batch_compile_active_target", preflight["compile_probe_lane"])
+        self.assertEqual("StandaloneWindows64", preflight["compile_probe_target"])
+        self.assertNotIn("compile_probe_fallback_reason", preflight)
+
+    def test_a_missing_build_config_falls_back_to_a_batch_compile_of_the_active_target(self) -> None:
+        self.write_capabilities_report(json.dumps({"active_build_target": "iOS"}))
+        missing = {"succeeded": False, "batch_probe": {"error": {"code": "build_config_asset_not_found"}}}
+        preflight, probe = self.changed_code_preflight(missing, self.probe(succeeded=True))
+        self.assertEqual(2, probe.call_count)
+        self.assertEqual("iOS", probe.call_args_list[0].kwargs["target"])
+        self.assertEqual("iOS", probe.call_args_list[1].kwargs["fallback_target"])
+        self.assertEqual("build_config_asset_not_found", preflight["compile_probe_fallback_reason"])
+        self.assertEqual("batch_compile_active_target", preflight["compile_probe_lane"])
+        self.assertEqual("green", preflight["verdict"])
 
     def test_off_and_unchanged_inputs_never_spawn_the_probe(self) -> None:
         self.persist()
@@ -317,6 +377,25 @@ class PreflightVerdictTests(SnapshotFixture):
         unchanged, probe = self.run_preflight(self.probe(succeeded=False))
         self.assertEqual("not_needed", unchanged["verdict"])
         probe.assert_not_called()
+
+
+class CompileProbeCommandTests(unittest.TestCase):
+    def rendered_command(self, **kwargs) -> list[str]:
+        completed = mock.Mock(returncode=0, stdout=json.dumps({"succeeded": True}), stderr="")
+        with mock.patch.object(server_batch_recovery.subprocess, "run", return_value=completed) as run, \
+                mock.patch.object(server_batch_recovery.ProcessLauncher, "get_self_invocation_base_command", return_value=["launcher"]):
+            server_batch_recovery.run_batch_build_config_compile_matrix_probe(Path("Project"), timeout_ms=1000, **kwargs)
+        return list(run.call_args.args[0])
+
+    def test_the_matrix_command_names_a_target_only_when_one_is_given(self) -> None:
+        scoped = self.rendered_command(target="Android")
+        self.assertEqual("batch-build-config-compile-matrix", scoped[1])
+        self.assertEqual(["--target", "Android"], scoped[scoped.index("--target"):scoped.index("--target") + 2])
+        self.assertEqual(1, scoped.count("--target"))
+        self.assertNotIn("--target", self.rendered_command())
+        fallback = self.rendered_command(fallback_target="StandaloneOSX")
+        self.assertEqual("batch-compile", fallback[1])
+        self.assertEqual(["--target", "StandaloneOSX"], fallback[fallback.index("--target"):fallback.index("--target") + 2])
 
 
 class EnsureReadyPreflightTests(unittest.TestCase):

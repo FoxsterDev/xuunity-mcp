@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Fixed
+
+- The `ensure-ready --open-editor` compile preflight compiled every target of
+  the build-config matrix from the project's active target, so a project could
+  be refused with `editor_open_refused_compile_red` on errors the GUI open never
+  hits: a batch compile for a non-active target can evaluate precompiled plugin
+  define constraints for the active target and fail with CS0234/CS0246. The
+  preflight now compiles only the active target, read from
+  `Library/XUUnityLightMcp/state/capabilities_report.json`
+  (`active_build_target`), and reports it as `compile_probe_target` with
+  `compile_probe_target_source` (`capabilities_report` or `none`). Android and
+  iOS run through the build-config matrix with `--target`; other targets, and
+  projects without a build config, run `batch-compile --target <active>`
+  (`compile_probe_lane=batch_compile_active_target`). Without a readable report
+  the preflight keeps the full matrix and the host standalone fallback.
+
 ## 0.3.92
 
 Release tag: `v0.3.92`
