@@ -470,6 +470,30 @@ def resolve_compile_preflight_target(project_root: Path) -> tuple[str, str]:
     return "", "none"
 
 
+def run_active_target_compile_probe(project_root: Path, *, timeout_ms: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    probe_target, probe_target_source = resolve_compile_preflight_target(project_root)
+    details: dict[str, Any] = {
+        "compile_probe_target": probe_target,
+        "compile_probe_target_source": probe_target_source,
+    }
+    active_target_lane = "batch_compile_active_target"
+    if probe_target and probe_target not in BUILD_CONFIG_MATRIX_TARGETS:
+        probe = run_batch_build_config_compile_matrix_probe(project_root, timeout_ms=timeout_ms, fallback_target=probe_target)
+        details["compile_probe_lane"] = active_target_lane
+        return probe, details
+    probe = run_batch_build_config_compile_matrix_probe(project_root, timeout_ms=timeout_ms, target=probe_target)
+    probe_error_code = str(dict(dict(probe.get("batch_probe") or {}).get("error") or {}).get("code") or "")
+    if not bool(probe.get("succeeded")) and probe_error_code.startswith("build_config_"):
+        details["compile_probe_fallback_reason"] = probe_error_code
+        probe = run_batch_build_config_compile_matrix_probe(
+            project_root, timeout_ms=timeout_ms, fallback_target=probe_target or host_standalone_build_target()
+        )
+        details["compile_probe_lane"] = active_target_lane if probe_target else "batch_compile_host_standalone"
+    else:
+        details["compile_probe_lane"] = "batch_build_config_compile_matrix"
+    return probe, details
+
+
 def run_editor_open_compile_preflight(project_root: Path, *, timeout_ms: int, mode: str = "auto") -> dict[str, Any]:
     if mode == "off":
         return {"mode": "off", "run_compile_probe": False, "verdict": "skipped", "reason": "compile_preflight_off"}
@@ -502,25 +526,9 @@ def run_editor_open_compile_preflight(project_root: Path, *, timeout_ms: int, mo
         return preflight
     if not preflight["run_compile_probe"]:
         return preflight
-    probe_target, probe_target_source = resolve_compile_preflight_target(project_root)
-    preflight["compile_probe_target"] = probe_target
-    preflight["compile_probe_target_source"] = probe_target_source
-    active_target_lane = "batch_compile_active_target"
     probe_started_epoch = time.time()
-    if probe_target and probe_target not in BUILD_CONFIG_MATRIX_TARGETS:
-        probe = run_batch_build_config_compile_matrix_probe(project_root, timeout_ms=timeout_ms, fallback_target=probe_target)
-        preflight["compile_probe_lane"] = active_target_lane
-    else:
-        probe = run_batch_build_config_compile_matrix_probe(project_root, timeout_ms=timeout_ms, target=probe_target)
-        probe_error_code = str(dict(dict(probe.get("batch_probe") or {}).get("error") or {}).get("code") or "")
-        if not bool(probe.get("succeeded")) and probe_error_code.startswith("build_config_"):
-            preflight["compile_probe_fallback_reason"] = probe_error_code
-            probe = run_batch_build_config_compile_matrix_probe(
-                project_root, timeout_ms=timeout_ms, fallback_target=probe_target or host_standalone_build_target()
-            )
-            preflight["compile_probe_lane"] = active_target_lane if probe_target else "batch_compile_host_standalone"
-        else:
-            preflight["compile_probe_lane"] = "batch_build_config_compile_matrix"
+    probe, probe_details = run_active_target_compile_probe(project_root, timeout_ms=timeout_ms)
+    preflight.update(probe_details)
     preflight["compile_probe"] = {
         key: probe.get(key)
         for key in ("succeeded", "batch_exit_code", "log_path", "result_file", "summary_file")

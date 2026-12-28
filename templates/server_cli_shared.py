@@ -65,6 +65,7 @@ from server_batch_orchestrator import (
     recommended_recovery_command_for_project,
     refresh_project_context,
     request_editor_quit,
+    run_active_target_compile_probe,
     run_batch_build_config_compile_matrix_probe,
     run_editor_open_compile_preflight,
     run_self_json_command,

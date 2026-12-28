@@ -140,10 +140,8 @@ def cmd_recover_editor_session(args):
 
     if compile_block_detected or bool(args.force_compile_probe):
         payload["compile_probe_attempted"] = True
-        compile_probe = run_batch_build_config_compile_matrix_probe(
-            project_root,
-            timeout_ms=args.timeout_ms,
-        )
+        compile_probe, compile_probe_details = run_active_target_compile_probe(project_root, timeout_ms=args.timeout_ms)
+        payload.update(compile_probe_details)
         payload["compile_probe"] = compile_probe
         if not bool(compile_probe.get("succeeded")):
             recovery_classification, next_action, recovery_command_template = classify_compile_probe_failure(compile_probe)

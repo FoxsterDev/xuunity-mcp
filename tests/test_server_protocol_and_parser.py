@@ -17,6 +17,7 @@ if str(TEMPLATES_DIR) not in sys.path:
 import server
 import server_batch_lanes
 import server_batch_orchestrator
+import server_batch_recovery
 import server_bridge_journal
 import server_core
 import server_mcp_tools
@@ -2236,8 +2237,9 @@ actions:
             ),
             mock.patch.object(server, "current_project_context_host_session_state", return_value={}),
             mock.patch.object(server, "clear_stale_bridge_state", return_value=True),
+            mock.patch.object(server_batch_recovery, "resolve_compile_preflight_target", return_value=("", "none")),
             mock.patch.object(
-                server,
+                server_batch_recovery,
                 "run_batch_build_config_compile_matrix_probe",
                 return_value={
                     "succeeded": False,

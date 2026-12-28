@@ -464,10 +464,10 @@ class EnsureReadyPreflightTests(unittest.TestCase):
 
 
 class RecoverEditorSessionPreflightTests(unittest.TestCase):
-    def run_recover(self, preflight: dict) -> tuple[dict, int]:
+    def run_recover(self, preflight: dict, *, force_compile_probe: bool = False) -> tuple[dict, int]:
         args = argparse.Namespace(
             project_root="/tmp/FakeProject", timeout_ms=1000, close_timeout_ms=1000, open_editor=True,
-            force_compile_probe=False, compile_preflight="auto", heartbeat_max_age_seconds=10,
+            force_compile_probe=force_compile_probe, compile_preflight="auto", heartbeat_max_age_seconds=10,
             startup_policy="fail_fast_on_interactive_compile_block",
         )
         stdout = io.StringIO()
@@ -504,6 +504,37 @@ class RecoverEditorSessionPreflightTests(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertFalse(payload["compile_probe_attempted"])
         self.assertTrue(payload["_reopen_attempted"])
+
+    def run_forced_recover(self, *probes: dict) -> tuple[dict, int, mock.Mock]:
+        probe = mock.Mock(side_effect=list(probes))
+        with mock.patch.object(server_batch_recovery, "run_batch_build_config_compile_matrix_probe", probe), \
+                mock.patch.object(server_batch_recovery, "resolve_compile_preflight_target",
+                                  return_value=("Android", "capabilities_report")):
+            payload, code = self.run_recover({"verdict": "skipped"}, force_compile_probe=True)
+        return payload, code, probe
+
+    def test_a_forced_compile_probe_compiles_only_the_active_target(self) -> None:
+        payload, code, probe = self.run_forced_recover({"succeeded": True})
+        self.assertEqual(0, code)
+        probe.assert_called_once()
+        self.assertEqual("Android", probe.call_args.kwargs["target"])
+        self.assertTrue(payload["compile_probe_attempted"])
+        self.assertEqual("Android", payload["compile_probe_target"])
+        self.assertEqual("capabilities_report", payload["compile_probe_target_source"])
+        self.assertEqual("batch_build_config_compile_matrix", payload["compile_probe_lane"])
+        self.assertTrue(payload["_reopen_attempted"])
+
+    def test_a_forced_compile_probe_falls_back_without_a_build_config_and_blocks_on_red(self) -> None:
+        missing = {"succeeded": False, "batch_probe": {"error": {"code": "build_config_asset_not_found"}}}
+        red = {"succeeded": False, "batch_probe": {"error": {"code": "batch_compile_failed"}}}
+        payload, code, probe = self.run_forced_recover(missing, red)
+        self.assertEqual(1, code)
+        self.assertEqual("Android", probe.call_args_list[1].kwargs["fallback_target"])
+        self.assertEqual("batch_compile_active_target", payload["compile_probe_lane"])
+        self.assertEqual("build_config_asset_not_found", payload["compile_probe_fallback_reason"])
+        self.assertEqual("compile_red_confirmed", payload["recovery_classification"])
+        self.assertTrue(payload["reopen_blocked"])
+        self.assertFalse(payload["_reopen_attempted"])
 
 
 

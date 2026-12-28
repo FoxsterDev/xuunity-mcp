@@ -17,6 +17,13 @@
   projects without a build config, run `batch-compile --target <active>`
   (`compile_probe_lane=batch_compile_active_target`). Without a readable report
   the preflight keeps the full matrix and the host standalone fallback.
+- `recover-editor-session` ran the same full build-config matrix for its
+  compile probe (`--force-compile-probe`, or a diagnosed compile block) and could
+  block the reopen with `compile_red_after_batch_restore` on that false red; a
+  project without a build config was also reported red. It now runs the same
+  active-target probe as the preflight and reports `compile_probe_target`,
+  `compile_probe_target_source`, `compile_probe_lane` and, on the fallback,
+  `compile_probe_fallback_reason`.
 
 ## 0.3.92
 

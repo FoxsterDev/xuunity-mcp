@@ -256,7 +256,9 @@ terminates its verified pid; unsaved scene and prefab edits are lost.
 
 With the editor closed, it compares the compile inputs with the snapshot the
 package wrote after its last compile and runs the batch compile probe when they
-changed; a red probe sets `reopen_blocked`.
+changed; a red probe sets `reopen_blocked`. The probe, like the one forced by
+`--force-compile-probe` or by a diagnosed compile block, compiles only the active
+build target recorded in the package's capabilities report.
 
 The same preflight runs on the first open after a package upgrade, when no
 snapshot exists yet and the project has compiled before. A red probe is
