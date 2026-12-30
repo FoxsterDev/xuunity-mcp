@@ -992,6 +992,16 @@ EditMode route:
   --timeout-ms 300000
 ```
 
+Project method route (a static method that logs its findings and exits with a code):
+
+```bash
+"$WRAPPER" batch-run-method \
+  --project-root "$PROJECT_ROOT" \
+  --method MyProject.Editor.Checks.Run \
+  --log-pattern '^\[Check\]' \
+  --timeout-ms 300000
+```
+
 Matrix route:
 
 ```bash
@@ -1006,6 +1016,8 @@ Evidence to report:
 - batch log path
 - result file path
 - exit code/operator verdict
+- `first_compile_error`, `shader_check` with `shader_error_count`, and
+  `output_artifact.produced_by_this_run` for a player build
 - `requested_execution_lane` and `effective_execution_lane`
 - `license_blocker_code` and `batchmode_probe_log_path` when present
 - `restore_editor_state` when GUI fallback opened the editor

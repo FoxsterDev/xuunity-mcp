@@ -45,6 +45,7 @@ follow-ups are not necessarily standalone public retros.
 
 ## Active Backlog / Needs Triage
 
+- `2026-12-29_shader_errors_and_project_method_lane_chat_retro.md`
 - `2026-12-27_long_batch_session_failure_reporting_chat_retro.md`
 - `2026-09-03_greenfield_hardening_operator_retro.md`
 - `2026-09-02_batch_summary_shape_and_compile_evidence_retro.md`

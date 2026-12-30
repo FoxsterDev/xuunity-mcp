@@ -117,6 +117,7 @@ from server_editor_host import (
     wait_for_ready,
     build_batch_validation_command,
     build_plain_batch_build_command,
+    build_project_method_command,
     resolve_editor_log_path,
     try_read_host_editor_session_state,
     verify_project_editor_closed,
@@ -194,6 +195,7 @@ from server_artifact_registry import (
     write_artifact_report,
     resolve_workspace_root,
 )
+from server_workspace_effects import resolve_side_effect_root
 from server_runtime_config import (
     resolve_operation_default_timeout_ms,
     build_runtime_config_report,

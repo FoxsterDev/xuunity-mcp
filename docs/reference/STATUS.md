@@ -493,6 +493,7 @@ Implemented host-side MCP tools and helpers:
 - `batch-editmode-tests`
 - `batch-test-framework-version-regression`
 - `batch-build-player`
+- `batch-run-method`
 - `project-action-list`
 - `project-action-invoke`
 - `project-hook-scaffold`

@@ -587,6 +587,36 @@ def build_plain_batch_build_command(
     return command
 
 
+def build_project_method_command(
+    project_root: Path,
+    unity_app: Path,
+    log_path: Path,
+    method: str,
+    method_args: list[str],
+    *,
+    build_target: str = "",
+    no_graphics: bool = False,
+    quit_after: bool = True,
+) -> list[str]:
+    command = [
+        str(resolve_unity_executable(unity_app)),
+        "-batchmode",
+        "-projectPath",
+        wsl_to_windows_path(project_root) if is_wsl() else str(project_root),
+        "-logFile",
+        wsl_to_windows_path(log_path) if is_wsl() else str(log_path),
+        "-executeMethod",
+        method,
+    ]
+    if quit_after:
+        command.append("-quit")
+    if no_graphics:
+        command.append("-nographics")
+    if build_target:
+        command.extend(["-buildTarget", build_target])
+    return [*command, *method_args]
+
+
 def build_batch_validation_command(
     project_root: Path,
     unity_app: Path,

@@ -41,6 +41,7 @@ Current public host-side batch helpers:
 - `batch-build-config-compile-matrix`
 - `batch-editmode-tests`
 - `batch-build-player`
+- `batch-run-method`
 - `artifact-probe`
 - `license-capabilities`
 
@@ -143,7 +144,9 @@ claiming a precise legal edition when Unity does not expose one. Important field
 - `editor_ui_supported`
 - `license_kind_inferred`
 - `batchmode_blocker_code`
-- `batchmode_probe_log_path`
+- `batchmode_probe_log_path` (empty when the verdict was adopted from another
+  project; `batchmode_probe_basis=shared_host_verdict` and
+  `batchmode_probe_age_seconds` describe it then)
 - `recommended_execution_lane`
 - `source_evidence`
 
@@ -287,6 +290,37 @@ python3 templates/server.py \
   --output-path Builds/Android/MyGame.apk
 ```
 
+Read the answer in this order and stop at the first problem:
+
+1. `succeeded`. It covers Unity's build result, not shaders. After a script
+   error the outcome is `script_compile_failed`, and `first_compile_error` has
+   the file, line and code.
+2. `shader_error_count`. A player can be built with a shader that did not
+   compile. `shader_check` says what the count is worth:
+   - `compiled`: Unity rebuilt the player data in this run, so `0` means clean.
+   - `skipped_player_data_unchanged`: Unity reused the player data and checked
+     no shader. There is no count. Add `--build-option CleanBuildCache` to
+     force the check.
+3. `output_artifact.produced_by_this_run`. When it is `false`, the player on
+   disk is from an earlier build.
+
+A project's own static editor method, such as a check that logs its findings
+and exits with a code, uses the same lane:
+
+```bash
+python3 templates/server.py \
+  batch-run-method \
+  --project-root /path/to/UnityProject \
+  --method MyProject.Editor.Checks.Run \
+  --log-pattern '^\[Check\]' \
+  --output compact
+```
+
+The method succeeds when Unity exits with code 0. `-quit` is added unless
+`--method-exits-editor` is given; use that for a method that finishes later and
+calls `EditorApplication.Exit` itself. It needs a closed Editor and has no GUI
+fallback. `project-action-invoke` is the lane for an open Editor.
+
 Important limitation:
 - `unity_build_player`, `request-build-player`, and `batch-build-player` are
   plain Unity `BuildPipeline` lanes. They may be non-representative for
@@ -346,6 +380,10 @@ The summary separates:
 - `preexisting_dirty_paths`
 - `allowed_new_dirty_paths`
 - `unexpected_new_dirty_paths`
+
+The scan covers tracked files of the repository named in `scanned_repository`,
+by default the one that contains the project. `untracked_scanned: false` means
+that new untracked files are not counted.
 
 It never restores files automatically. Cleanup commands are recommendations
 only and are not emitted for paths that were already dirty before the batch

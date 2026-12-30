@@ -98,6 +98,7 @@ from server_editor_host import (
     wait_for_ready,
     build_batch_validation_command,
     build_plain_batch_build_command,
+    build_project_method_command,
     resolve_editor_log_path,
     verify_project_editor_closed,
     force_terminate_verified_project_editor,
@@ -181,6 +182,7 @@ from server_artifact_registry import (
     write_artifact_report,
     resolve_workspace_root,
 )
+from server_workspace_effects import resolve_side_effect_root
 from server_runtime_config import (
     resolve_operation_default_timeout_ms,
     build_runtime_config_report,
@@ -344,6 +346,7 @@ from server_cli_sdk_commands import (
 )
 from server_cli_batch_commands import (
     cmd_batch_build_player as cmd_batch_build_player_base,
+    cmd_batch_run_method as cmd_batch_run_method_base,
 )
 
 
@@ -893,7 +896,7 @@ def cmd_batch_compile(args):
         result_path=result_path,
         dry_run=args.dry_run,
         timeout_ms=args.timeout_ms,
-        workspace_root=resolve_workspace_root(project_root, getattr(args, "workspace_root", None)),
+        workspace_root=resolve_side_effect_root(project_root, getattr(args, "workspace_root", None)),
         side_effect_mode=getattr(args, "side_effect_mode", "git"),
         side_effect_allow_config=load_batch_side_effect_allow_config(getattr(args, "side_effect_allow_file", None)),
         progress_interval_seconds=float(getattr(args, "progress_interval_seconds", DEFAULT_BATCH_PROGRESS_INTERVAL_SECONDS)),
@@ -958,7 +961,7 @@ def cmd_batch_compile_matrix(args):
         result_path=result_path,
         dry_run=args.dry_run,
         timeout_ms=args.timeout_ms,
-        workspace_root=resolve_workspace_root(project_root, getattr(args, "workspace_root", None)),
+        workspace_root=resolve_side_effect_root(project_root, getattr(args, "workspace_root", None)),
         side_effect_mode=getattr(args, "side_effect_mode", "git"),
         side_effect_allow_config=load_batch_side_effect_allow_config(getattr(args, "side_effect_allow_file", None)),
         progress_interval_seconds=float(getattr(args, "progress_interval_seconds", DEFAULT_BATCH_PROGRESS_INTERVAL_SECONDS)),
@@ -1036,7 +1039,7 @@ def cmd_batch_build_config_compile_matrix(args):
             result_path=result_path,
             dry_run=False,
             timeout_ms=args.timeout_ms,
-            workspace_root=resolve_workspace_root(project_root, getattr(args, "workspace_root", None)),
+            workspace_root=resolve_side_effect_root(project_root, getattr(args, "workspace_root", None)),
             side_effect_mode=getattr(args, "side_effect_mode", "git"),
             side_effect_allow_config=load_batch_side_effect_allow_config(getattr(args, "side_effect_allow_file", None)),
             progress_interval_seconds=float(getattr(args, "progress_interval_seconds", DEFAULT_BATCH_PROGRESS_INTERVAL_SECONDS)),
@@ -1109,7 +1112,7 @@ def cmd_batch_editmode_tests(args):
         result_path=result_path,
         dry_run=args.dry_run,
         timeout_ms=args.timeout_ms,
-        workspace_root=resolve_workspace_root(project_root, getattr(args, "workspace_root", None)),
+        workspace_root=resolve_side_effect_root(project_root, getattr(args, "workspace_root", None)),
         side_effect_mode=getattr(args, "side_effect_mode", "git"),
         side_effect_allow_config=load_batch_side_effect_allow_config(getattr(args, "side_effect_allow_file", None)),
         progress_interval_seconds=float(getattr(args, "progress_interval_seconds", DEFAULT_BATCH_PROGRESS_INTERVAL_SECONDS)),
@@ -1429,15 +1432,18 @@ _BATCH_COMMAND_PATCHABLE_DEPENDENCIES = [
     "DEFAULT_BATCH_PROGRESS_INTERVAL_SECONDS",
     "ToolInvocationError",
     "build_plain_batch_build_command",
+    "build_project_method_command",
     "default_batch_build_log_path",
     "default_batch_build_result_path",
+    "default_batch_operation_log_path",
+    "default_batch_operation_result_path",
     "detect_unity_app_path_for_project",
     "ensure_project_root",
     "load_artifact_probe_config",
     "load_batch_side_effect_allow_config",
     "progress_stdout_enabled",
     "resolve_batch_build_output_path",
-    "resolve_workspace_root",
+    "resolve_side_effect_root",
     "run_batch_operation",
 ]
 
@@ -1453,6 +1459,11 @@ def _sync_batch_command_patchable_dependencies() -> None:
 def cmd_batch_build_player(args):
     _sync_batch_command_patchable_dependencies()
     return cmd_batch_build_player_base(args)
+
+
+def cmd_batch_run_method(args):
+    _sync_batch_command_patchable_dependencies()
+    return cmd_batch_run_method_base(args)
 
 
 from server_core import wrap_globals_with_proxies

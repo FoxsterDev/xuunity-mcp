@@ -157,6 +157,7 @@ Unity MCP implementations when the user wants safe production validation.
 | Batch tests | `batch-editmode-tests` | `Host helper` | EditMode test lane with license-aware GUI fallback to `unity.tests.run_editmode`. |
 | Batch tests | `batch-test-framework-version-regression` | `Host helper` | Test Framework version sweep across direct and batch validation lanes. |
 | Build | `batch-build-player` | `Project-dependent` | Generic plain Unity build lane; uses batchmode when supported and GUI `unity.build_player` fallback when safe. |
+| Project method | `batch-run-method` | `Host helper` | Runs one static editor method in a closed-Editor batch process and reports its exit code, reason and matching log lines. |
 | Project actions | `project-action-list` | `Project-dependent` | Lists catalog-backed project actions from the host helper. |
 | Project actions | `project-action-invoke` | `Project-dependent` | Invokes a catalog-backed action through scenario normalization from the host helper. |
 | Project actions | `project-hook-scaffold` | `Template provided` | Generates a project hook class, project action fragment, activation scenario, and checklist for review. |

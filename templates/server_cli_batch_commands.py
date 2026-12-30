@@ -1,7 +1,12 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+import re
+
+from server_batch_reporting import PROJECT_METHOD_ACTION
 from server_cli_shared import *
+
+PROJECT_METHOD_NAME_PATTERN = re.compile(r"[A-Za-z_]\w*(?:[.+][A-Za-z_]\w*)+")
 
 
 def cmd_batch_build_player(args):
@@ -70,7 +75,7 @@ def cmd_batch_build_player(args):
         result_path=result_path,
         dry_run=args.dry_run,
         timeout_ms=args.timeout_ms,
-        workspace_root=resolve_workspace_root(project_root, getattr(args, "workspace_root", None)),
+        workspace_root=resolve_side_effect_root(project_root, getattr(args, "workspace_root", None)),
         side_effect_mode=getattr(args, "side_effect_mode", "git"),
         side_effect_allow_config=load_batch_side_effect_allow_config(getattr(args, "side_effect_allow_file", None)),
         progress_interval_seconds=float(getattr(args, "progress_interval_seconds", DEFAULT_BATCH_PROGRESS_INTERVAL_SECONDS)),
@@ -90,4 +95,65 @@ def cmd_batch_build_player(args):
         artifact_probe_path_override=output_path,
         artifact_probe_warn_only=artifact_probe_warn_only,
         last_known_output_path=output_path,
+    )
+
+
+def cmd_batch_run_method(args):
+    project_root = ensure_project_root(args.project_root)
+    unity_app = detect_unity_app_path_for_project(project_root, args.unity_app)
+    method = str(args.method or "").strip()
+    if not PROJECT_METHOD_NAME_PATTERN.fullmatch(method):
+        raise ToolInvocationError(
+            "invalid_method_name", "--method must name a static editor method as Namespace.Type.Method."
+        )
+    log_pattern = str(args.log_pattern or "")
+    try:
+        re.compile(log_pattern)
+    except re.error as exc:
+        raise ToolInvocationError("invalid_log_pattern", f"--log-pattern is not a valid regular expression: {exc}") from exc
+
+    log_path = (
+        Path(args.batch_log_path).expanduser().resolve()
+        if args.batch_log_path
+        else default_batch_operation_log_path(project_root, "run_method")
+    )
+    method_args = list(args.method_arg or [])
+    command = build_project_method_command(
+        project_root=project_root,
+        unity_app=unity_app,
+        log_path=log_path,
+        method=method,
+        method_args=method_args,
+        build_target=str(args.build_target or ""),
+        no_graphics=bool(args.no_graphics),
+        quit_after=not args.method_exits_editor,
+    )
+    payload: dict[str, Any] = {
+        "action": PROJECT_METHOD_ACTION,
+        "project_root": str(project_root),
+        "unity_app": str(unity_app),
+        "method": method,
+        "method_args": method_args,
+        "log_pattern": log_pattern,
+        "log_path": str(log_path),
+        "command": command,
+        "dry_run": args.dry_run,
+    }
+    run_batch_operation(
+        project_root=project_root,
+        unity_app=unity_app,
+        command=command,
+        payload=payload,
+        log_path=log_path,
+        result_path=default_batch_operation_result_path(project_root, "run_method"),
+        dry_run=args.dry_run,
+        timeout_ms=args.timeout_ms,
+        workspace_root=resolve_side_effect_root(project_root, getattr(args, "workspace_root", None)),
+        side_effect_mode=args.side_effect_mode,
+        side_effect_allow_config=load_batch_side_effect_allow_config(args.side_effect_allow_file),
+        progress_interval_seconds=float(args.progress_interval_seconds),
+        progress_stdout=progress_stdout_enabled(args),
+        batch_fallback_mode=args.batch_fallback_mode,
+        refresh_license=bool(args.refresh_license),
+        output_mode=args.output,
     )

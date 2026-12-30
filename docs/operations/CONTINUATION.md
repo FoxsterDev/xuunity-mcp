@@ -86,6 +86,7 @@ External server:
   - `batch-build-config-compile-matrix`
   - `batch-editmode-tests`
   - `batch-build-player`
+  - `batch-run-method`
   - `artifact-probe`
 - `test-results-table`, which reads completed Unity Test Framework result
   artifacts without contacting the editor

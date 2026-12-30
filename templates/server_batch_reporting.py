@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -9,11 +10,19 @@ from pathlib import Path
 from typing import Any, Callable
 
 from server_bridge_constants import COMPILE_WARNING_SAMPLE_LIMIT
+from server_core import ToolInvocationError
+from server_health import COMPILE_ERROR_LINE_MAX_CHARS, COMPILE_ERROR_LINE_PATTERN
 from server_licensing_state import ENTITLEMENT_SUCCESS, read_license_log
 
 
 DEFAULT_BATCH_PROGRESS_INTERVAL_SECONDS = 30.0
 BATCH_OUTPUT_MODES = ("full", "compact")
+SHADER_ERROR_LINE_PATTERN = re.compile(r"\bShader error in '")
+PLAYER_DATA_REUSED_LINE_PATTERN = re.compile(r"^Not rebuilding Data files\b")
+PROJECT_METHOD_ERROR_LINE_PATTERN = re.compile(r"^executeMethod\b")
+EXCEPTION_LINE_PATTERN = re.compile(r"^(?:\w+\.)*\w*Exception\b")
+MATCHED_LOG_LINE_LIMIT = 40
+PROJECT_METHOD_ACTION = "batch_run_method"
 
 COMPACT_BATCH_SUMMARY_KEYS = (
     "action",
@@ -25,6 +34,15 @@ COMPACT_BATCH_SUMMARY_KEYS = (
     "total_errors",
     "build_errors",
     "startup_errors",
+    "total_warnings",
+    "compile_error_count",
+    "first_compile_error",
+    "shader_check",
+    "shader_error_count",
+    "first_shader_error",
+    "matched_log_line_count",
+    "matched_log_lines",
+    "output_artifact",
     "requested_execution_lane",
     "effective_execution_lane",
     "batch_fallback_mode",
@@ -38,6 +56,7 @@ COMPACT_BATCH_SUMMARY_KEYS = (
     "next_distinct_action",
     "recommended_recovery_command",
     "result_file",
+    "result_file_written",
     "summary_file",
 )
 
@@ -88,6 +107,9 @@ def build_batch_terminal_record(summary: dict[str, Any], *, summary_path: Path |
         error_count = _int_or_none(matrix_section.get("failed"))
     if error_count is None and compile_section:
         error_count = _int_or_none(compile_section.get("error_count"))
+    if error_count is None:
+        error_count = _int_or_none(summary.get("compile_error_count"))
+    warning_source = section.get("warning_count") if section else summary.get("total_warnings")
     return {
         "record_kind": "batch_terminal_record",
         "action": str(summary.get("action") or ""),
@@ -99,12 +121,14 @@ def build_batch_terminal_record(summary: dict[str, Any], *, summary_path: Path |
         "transport_outcome": str(summary.get("transport_outcome") or ""),
         "compile_status": str(section.get("status") or "") if section else "",
         "error_count": error_count,
-        "warning_count": _int_or_none(section.get("warning_count")) if section else None,
+        "warning_count": _int_or_none(warning_source),
+        "shader_error_count": _int_or_none(summary.get("shader_error_count")),
         "rebuilt_assembly_count": _int_or_none(section.get("rebuilt_assembly_count")) if section else None,
         "cached_assembly_count": _int_or_none(section.get("cached_assembly_count")) if section else None,
         "rebuild_evidence_status": str(section.get("rebuild_evidence_status") or "") if section else "",
         "tests_status": str(tests_section.get("status") or "") if tests_section else "",
         "result_file": str(summary.get("result_file") or ""),
+        "result_file_written": summary.get("result_file_written"),
         "summary_file": str(summary_path) if summary_path else "",
         "top_actionable_error": str(summary.get("top_actionable_error") or ""),
         "recommended_next_action": str(summary.get("recommended_next_action") or ""),
@@ -249,6 +273,7 @@ class BatchProgressReporter:
         process_alive: bool = False,
         last_known_output_path: str = "",
         message: str = "",
+        process_id: int | None = None,
     ) -> dict[str, Any]:
         event = {
             "event": "batch_progress",
@@ -261,6 +286,8 @@ class BatchProgressReporter:
             "last_known_output_path": str(last_known_output_path or ""),
             "message": message or _default_progress_message(phase),
         }
+        if process_id is not None:
+            event["process_id"] = process_id
         self._write(event)
         return event
 
@@ -309,6 +336,16 @@ def _default_progress_message(phase: str) -> str:
     return "Batch operation progressed."
 
 
+def unity_stdout_target() -> int:
+    """Unity prints plain text to stdout; stdout belongs to the JSON answer and to the MCP protocol."""
+
+    try:
+        os.fstat(2)
+    except OSError:
+        return subprocess.DEVNULL
+    return 2
+
+
 def run_subprocess_with_progress(
     command: list[str],
     *,
@@ -321,12 +358,22 @@ def run_subprocess_with_progress(
     next_heartbeat_at = time.time() + reporter.interval_seconds
     timed_out = False
 
+    try:
+        process = subprocess.Popen(command, stdout=unity_stdout_target())
+    except OSError as exc:
+        message = f"Unity could not be started: {exc}"
+        reporter.emit("unity_batch_launch_failed", last_known_output_path=last_known_output_path, message=message)
+        raise ToolInvocationError(
+            "unity_batch_launch_failed",
+            message,
+            {"unity_executable": str(command[0]) if command else "", "recommended_next_action": "check_unity_executable"},
+        ) from exc
     reporter.emit(
         "unity_batch_started",
-        process_alive=False,
+        process_alive=process.poll() is None,
         last_known_output_path=last_known_output_path,
+        process_id=process.pid,
     )
-    process = subprocess.Popen(command)
     batch_exit_code = 0
     try:
         while True:
@@ -536,6 +583,114 @@ def build_batch_execution_summary(
     if log_excerpt_hint and "top_actionable_error" not in summary:
         summary["log_excerpt_hint"] = log_excerpt_hint
     return summary
+
+
+def file_fingerprint(path: Path) -> tuple[int, int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+
+def scan_batch_log(log_path: Path, *, match_pattern: str = "") -> dict[str, list[str]] | None:
+    """Distinct evidence lines in log order, or None when the log cannot be read."""
+
+    patterns = {
+        "compile_errors": COMPILE_ERROR_LINE_PATTERN,
+        "shader_errors": SHADER_ERROR_LINE_PATTERN,
+        "player_data_reused": PLAYER_DATA_REUSED_LINE_PATTERN,
+        "method_errors": PROJECT_METHOD_ERROR_LINE_PATTERN,
+        "exceptions": EXCEPTION_LINE_PATTERN,
+    }
+    if match_pattern:
+        patterns["matched"] = re.compile(match_pattern)
+    found: dict[str, dict[str, None]] = {key: {} for key in patterns}
+    try:
+        with log_path.open("r", encoding="utf-8", errors="replace") as handle:
+            for raw_line in handle:
+                line = raw_line.strip()
+                for key, pattern in patterns.items():
+                    if line and pattern.search(line):
+                        found[key].setdefault(line[:COMPILE_ERROR_LINE_MAX_CHARS])
+    except OSError:
+        return None
+    return {key: list(lines) for key, lines in found.items()}
+
+
+def attach_batch_log_findings(
+    summary: dict[str, Any],
+    findings: dict[str, list[str]] | None,
+    *,
+    result_written: bool,
+    timed_out: bool = False,
+) -> None:
+    if findings is None:
+        return
+    action = str(summary.get("action") or "")
+    succeeded = bool(summary.get("succeeded"))
+    if action == "plain_batch_build":
+        shader_errors = findings["shader_errors"]
+        if shader_errors:
+            summary["shader_check"] = "compiled"
+            summary["shader_error_count"] = len(shader_errors)
+            summary["first_shader_error"] = shader_errors[0]
+        elif succeeded and findings["player_data_reused"]:
+            # Unity repeats no shader error while it reuses player data, so silence proves nothing here.
+            summary["shader_check"] = "skipped_player_data_unchanged"
+        elif succeeded:
+            summary["shader_check"] = "compiled"
+            summary["shader_error_count"] = 0
+    if "matched" in findings:
+        summary["matched_log_line_count"] = len(findings["matched"])
+        summary["matched_log_lines"] = findings["matched"][:MATCHED_LOG_LINE_LIMIT]
+    if succeeded:
+        return
+
+    compile_errors = findings["compile_errors"]
+    if compile_errors:
+        summary["compile_error_count"] = len(compile_errors)
+        summary["first_compile_error"] = compile_errors[0]
+    if timed_out or result_written:
+        return
+    if compile_errors:
+        summary["unity_outcome"] = "script_compile_failed"
+        summary.setdefault("top_actionable_error", compile_errors[0])
+        summary.setdefault("recommended_next_action", "fix_compile_errors")
+    elif action == PROJECT_METHOD_ACTION:
+        reason = f"Project method exited with code {summary.get('batch_exit_code')}."
+        if findings["method_errors"]:
+            reason = findings["method_errors"][0]
+            if reason.endswith("threw exception.") and findings["exceptions"]:
+                reason = f"{reason} {findings['exceptions'][-1]}"
+        summary.setdefault("top_actionable_error", reason)
+    if "top_actionable_error" in summary:
+        summary.pop("log_excerpt_hint", None)
+
+
+def describe_output_artifact(path_value: str, *, build_succeeded: bool) -> dict[str, Any]:
+    """Says whose player is on disk: a failed build leaves the previous one in place."""
+
+    path = Path(path_value)
+    newest = 0.0
+    exists = path.exists()
+    if exists:
+        candidates = [path]
+        if path.is_dir():
+            candidates = [Path(folder) / name for folder, _, names in os.walk(path) for name in names] or [path]
+        for candidate in candidates:
+            try:
+                newest = max(newest, candidate.lstat().st_mtime)
+            except OSError:
+                continue
+    artifact: dict[str, Any] = {
+        "path": str(path),
+        "exists": exists,
+        "produced_by_this_run": bool(exists and build_succeeded),
+    }
+    if newest:
+        artifact["modified_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(newest))
+    return artifact
 
 
 def classify_build_error_counts(total_errors: int, log_text: str) -> dict[str, Any]:

@@ -636,6 +636,25 @@ Pass criteria:
 - a completed MCP request with failing tests is reported as a test-suite
   failure, not as an infrastructure failure
 
+### 5a-1. Closed-Editor Failure Answer Smoke
+
+Run `batch-build-player --output compact --json-only` on a disposable project
+four times: clean, with one undefined name in a script, with one shader that
+does not compile, and once more without any change.
+
+Pass criteria:
+
+- stdout is one JSON object every time, also when Unity aborts;
+- the script error ends as `unity_outcome: script_compile_failed` with file,
+  line and code in `top_actionable_error`, `result_file_written: false`, and
+  the player of the clean build marked `produced_by_this_run: false`;
+- the broken shader gives `succeeded: true` with a positive
+  `shader_error_count`;
+- the unchanged repeat reports `shader_check: skipped_player_data_unchanged`
+  and no `shader_error_count`;
+- `batch-run-method` reports a method that exits 1, throws, or does not exist
+  as failed, each with its own reason.
+
 ### 5b. Batch-Result GUI Subset Selection
 
 `run_multi_project_gui_test_subset.sh --from-batch-results DIR` consumes the

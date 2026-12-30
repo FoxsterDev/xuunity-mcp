@@ -166,6 +166,38 @@ def build_license_capabilities(
     refresh: bool = False,
     timeout_ms: int = LICENSE_PROBE_DEFAULT_TIMEOUT_MS,
 ) -> dict[str, Any]:
+    capabilities = _build_license_capabilities(
+        project_root=project_root, unity_app=unity_app, refresh=refresh, timeout_ms=timeout_ms
+    )
+    return hide_foreign_probe_evidence(capabilities, project_root)
+
+
+def hide_foreign_probe_evidence(capabilities: dict[str, Any], project_root: Path) -> dict[str, Any]:
+    """A verdict shared across projects keeps its age and basis, not the other project's paths."""
+
+    log_path = str(capabilities.get("batchmode_probe_log_path") or "")
+    own_logs = default_license_probe_log_path(project_root).parent
+    if not log_path or Path(log_path).parent == own_logs:
+        return capabilities
+    shared = dict(capabilities)
+    shared["batchmode_probe_log_path"] = ""
+    shared["batchmode_probe_basis"] = "shared_host_verdict"
+    completed_at = float(shared.get("probe_completed_at") or 0)
+    if completed_at:
+        shared["batchmode_probe_age_seconds"] = int(max(0.0, time.time() - completed_at))
+    detail = shared.get("source_evidence_detail")
+    if isinstance(detail, dict):
+        shared["source_evidence_detail"] = {**detail, "matched_text": "", "stderr": "", "stdout": ""}
+    return shared
+
+
+def _build_license_capabilities(
+    *,
+    project_root: Path,
+    unity_app: Path | str | None = None,
+    refresh: bool = False,
+    timeout_ms: int = LICENSE_PROBE_DEFAULT_TIMEOUT_MS,
+) -> dict[str, Any]:
     resolved_unity_app = (
         detect_unity_app_path_for_project(project_root, str(unity_app))
         if unity_app

@@ -1,21 +1,21 @@
 # XUUnity Light Unity MCP Chat Retro — a long batch-build session: dependable builds, uninformative failures
 
 Date: `2026-12-27`
-Status: `open (v0.3.92): RG-81..RG-86 open`
+Status: `fixed 2026-12-29, unreleased: RG-81..RG-86`
 Lane: one interactive operator chat, closed Editor, macOS, Unity `6000.3`, standalone macOS player. Helper `0.3.92`, project package `0.3.78`. 131 `batch-build-player` calls with `--output compact --json-only`. The interactive bridge was not used.
 
 Public twin of a host-private retro. Project and product names, local paths and run ids are left out.
 
-## Status (2026-12-27, v0.3.92)
+## Status (2026-12-29, after v0.3.92, not released)
 
 | Item | Status | What remains / next step |
 | --- | --- | --- |
-| RG-81 script errors missing from the compact failure answer | open | Fill `top_actionable_error` and `unity_outcome: script_compile_failed` from this run's log. |
-| RG-82 `--json-only` stdout is not JSON when Unity aborts | open | Keep the Unity child's stdout out of the JSON stream. |
-| RG-83 side-effect scan skips a project that is its own repository | open | Start the root search at the project; say that untracked files are not scanned. |
-| RG-84 a leftover player from an earlier build is not mentioned | open | `output_artifact` with `produced_by_this_run`. |
-| RG-85 `result_file` names a file that was not written | open | `result_file_written`. |
-| RG-86 licence evidence shows another project's local path | open | Report cache age and basis without a foreign path. |
+| RG-81 script errors missing from the compact failure answer | fixed | Fill `top_actionable_error` and `unity_outcome: script_compile_failed` from this run's log. |
+| RG-82 `--json-only` stdout is not JSON when Unity aborts | fixed | Keep the Unity child's stdout out of the JSON stream. |
+| RG-83 side-effect scan skips a project that is its own repository | fixed | Start the root search at the project; say that untracked files are not scanned. |
+| RG-84 a leftover player from an earlier build is not mentioned | fixed | `output_artifact` with `produced_by_this_run`. |
+| RG-85 `result_file` names a file that was not written | fixed | `result_file_written`. |
+| RG-86 licence evidence shows another project's local path | fixed | Report cache age and basis without a foreign path. |
 
 ## 1. Executive summary
 

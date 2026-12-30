@@ -4,7 +4,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable
 
-from server_batch_reporting import attach_batch_terminal_record
+from server_batch_reporting import (
+    PROJECT_METHOD_ACTION,
+    attach_batch_log_findings,
+    attach_batch_terminal_record,
+    describe_output_artifact,
+    file_fingerprint,
+    scan_batch_log,
+)
 
 GUI_FALLBACK_NEXT_ACTIONS_VOID_AFTER_WRAPPER_QUIT = frozenset(
     {
@@ -414,6 +421,7 @@ def run_gui_fallback_operation_data(
 
     live_editor_pids = list(start_state.get("live_project_editor_pids") or [])
     opened_by_fallback = not live_editor_pids
+    log_before = file_fingerprint(log_path)
     if live_editor_pids:
         busy_reasons = gui_fallback_busy_reasons(project_root, start_state)
         if busy_reasons:
@@ -540,6 +548,10 @@ def run_gui_fallback_operation_data(
         log_excerpt_hint="",
         truncate_text=truncate_text,
     )
+    result_summary["result_file_written"] = result_payload is not None
+    if opened_by_fallback and file_fingerprint(log_path) != log_before:
+        attach_batch_log_findings(result_summary, scan_batch_log(log_path), result_written=result_payload is not None)
+    attach_output_artifact(result_summary, payload, result_payload)
     result_summary["transport_outcome"] = "gui_operation_completed" if response.get("status") == "ok" else "gui_operation_failed"
     if response.get("status") != "ok":
         error = response.get("error") if isinstance(response.get("error"), dict) else {}
@@ -576,6 +588,16 @@ def run_gui_fallback_operation_data(
     print_json(batch_cli_output_payload(payload, output_mode))
     if not bool(payload.get("succeeded")):
         raise SystemExit(1)
+
+
+def attach_output_artifact(
+    summary: dict[str, Any], payload: dict[str, Any], result_payload: dict[str, Any] | None
+) -> None:
+    output_path = str(payload.get("output_path") or (result_payload or {}).get("output_path") or "")
+    if output_path and "build_succeeded" in payload:
+        summary["output_artifact"] = describe_output_artifact(
+            output_path, build_succeeded=bool(payload["build_succeeded"])
+        )
 
 
 def ensure_batch_project_closed_data(
@@ -705,6 +727,29 @@ def run_batch_operation_data(
     payload["progress_file"] = str(progress_path)
     progress_reporter.emit("preflight")
 
+    def fail_before_unity(exc: Any) -> Any:
+        summary = build_batch_prepare_failure_summary(
+            action=str(payload.get("action") or "batch operation"),
+            result_path=result_path,
+            log_path=log_path,
+            exc=exc,
+            truncate_text=truncate_text,
+        )
+        attach_batch_lane_fields_to_summary(summary, payload)
+        if str(summary.get("effective_execution_lane") or "") == "gui" and gui_operation:
+            summary["phase"] = "gui_fallback"
+            summary["transport_outcome"] = "gui_operation_failed"
+            summary["unity_outcome"] = "unproven"
+        terminal_record = attach_batch_terminal_record(summary, summary_path=summary_path)
+        write_batch_summary_artifact(summary_path, summary)
+        progress_reporter.emit_terminal_record(terminal_record)
+        return attach_batch_summary_to_error(
+            exc,
+            summary_path=summary_path,
+            summary=summary,
+            tool_invocation_error_type=ToolInvocationError,
+        )
+
     try:
         progress_reporter.emit("prepare_started")
         selected_lane, _license_capabilities = batch_lane_preflight_blocker(
@@ -753,27 +798,7 @@ def run_batch_operation_data(
             )
             return
     except ToolInvocationError as exc:
-        summary = build_batch_prepare_failure_summary(
-            action=str(payload.get("action") or "batch operation"),
-            result_path=result_path,
-            log_path=log_path,
-            exc=exc,
-            truncate_text=truncate_text,
-        )
-        attach_batch_lane_fields_to_summary(summary, payload)
-        if str(summary.get("effective_execution_lane") or "") == "gui" and gui_operation:
-            summary["phase"] = "gui_fallback"
-            summary["transport_outcome"] = "gui_operation_failed"
-            summary["unity_outcome"] = "unproven"
-        terminal_record = attach_batch_terminal_record(summary, summary_path=summary_path)
-        write_batch_summary_artifact(summary_path, summary)
-        progress_reporter.emit_terminal_record(terminal_record)
-        raise attach_batch_summary_to_error(
-            exc,
-            summary_path=summary_path,
-            summary=summary,
-            tool_invocation_error_type=ToolInvocationError,
-        )
+        raise fail_before_unity(exc)
 
     progress_reporter.emit("prepare_completed")
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -787,13 +812,20 @@ def run_batch_operation_data(
     if side_effect_mode != "off":
         before_side_effect_mode, before_dirty_paths = capture_git_dirty_paths(effective_workspace_root)
 
+    log_before = file_fingerprint(log_path)
+    result_before = file_fingerprint(result_path)
     command_started_at = time_time()
-    batch_exit_code, timed_out = run_subprocess_with_progress(
-        command,
-        reporter=progress_reporter,
-        timeout_ms=timeout_ms,
-        last_known_output_path=last_known_output_path,
-    )
+    try:
+        batch_exit_code, timed_out = run_subprocess_with_progress(
+            command,
+            reporter=progress_reporter,
+            timeout_ms=timeout_ms,
+            last_known_output_path=last_known_output_path,
+        )
+    except ToolInvocationError as exc:
+        raise fail_before_unity(exc)
+    log_written = file_fingerprint(log_path) != log_before
+    result_file_written = file_fingerprint(result_path) not in (None, result_before)
 
     payload["batch_exit_code"] = batch_exit_code
     payload["timed_out"] = timed_out
@@ -816,7 +848,7 @@ def run_batch_operation_data(
     payload["workspace_side_effects"] = side_effects
     progress_reporter.emit("side_effect_scan_completed")
 
-    result_payload = try_read_json_dict(result_path, read_json)
+    result_payload = try_read_json_dict(result_path, read_json) if result_file_written else None
     payload["result_payload_present"] = result_payload is not None
     base_operation_succeeded = (
         bool(result_payload.get("succeeded", False)) and batch_exit_code == 0 and not timed_out
@@ -859,6 +891,19 @@ def run_batch_operation_data(
         log_excerpt_hint=log_excerpt_hint,
         truncate_text=truncate_text,
     )
+    if str(payload.get("action") or "") == PROJECT_METHOD_ACTION:
+        result_summary["unity_outcome"] = "project_method_completed" if base_operation_succeeded else "project_method_failed"
+        result_summary["result_file"] = ""
+    else:
+        result_summary["result_file_written"] = result_file_written
+    if log_written:
+        attach_batch_log_findings(
+            result_summary,
+            scan_batch_log(log_path, match_pattern=str(payload.get("log_pattern") or "")),
+            result_written=result_payload is not None,
+            timed_out=timed_out,
+        )
+    attach_output_artifact(result_summary, payload, result_payload)
     if timed_out:
         result_summary["timed_out"] = True
         result_summary["timeout_ms"] = timeout_ms

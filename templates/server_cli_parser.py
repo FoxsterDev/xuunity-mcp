@@ -920,6 +920,28 @@ def build_parser() -> argparse.ArgumentParser:
     add_artifact_probe_arguments(batch_build_cmd)
     batch_build_cmd.set_defaults(func_name="cmd_batch_build_player")
 
+    batch_method_cmd = sub.add_parser(
+        "batch-run-method",
+        help="Run one static editor method of the project in a closed-editor Unity batch process and report its exit code.",
+    )
+    batch_method_cmd.add_argument("--project-root", required=True)
+    batch_method_cmd.add_argument("--method", required=True, help="Static editor method as Namespace.Type.Method.")
+    batch_method_cmd.add_argument("--method-arg", action="append", default=[], help="Argument appended to the Unity command line; repeatable.")
+    batch_method_cmd.add_argument("--build-target")
+    batch_method_cmd.add_argument("--no-graphics", action="store_true")
+    batch_method_cmd.add_argument(
+        "--method-exits-editor",
+        action="store_true",
+        help="Leave out -quit because the method calls EditorApplication.Exit itself, for example after asynchronous work.",
+    )
+    batch_method_cmd.add_argument("--log-pattern", default="", help="Regular expression; matching log lines are returned in the answer.")
+    batch_method_cmd.add_argument("--unity-app")
+    batch_method_cmd.add_argument("--batch-log-path")
+    batch_method_cmd.add_argument("--timeout-ms", type=int)
+    batch_method_cmd.add_argument("--dry-run", action="store_true")
+    add_batch_operator_arguments(batch_method_cmd)
+    batch_method_cmd.set_defaults(func_name="cmd_batch_run_method")
+
     artifact_probe_cmd = sub.add_parser(
         "artifact-probe",
         help="Inspect an existing build artifact against generic ZIP/file/text expectations.",

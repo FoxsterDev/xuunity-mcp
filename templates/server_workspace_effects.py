@@ -29,6 +29,22 @@ def load_side_effect_allow_file(path_value: str, *, tool_error_type: type[Except
     return payload
 
 
+def enclosing_repository(path: Path) -> Path | None:
+    resolved = path.expanduser().resolve()
+    for candidate in (resolved, *resolved.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return None
+
+
+def resolve_side_effect_root(project_root: Path, workspace_root: str | None = "") -> Path:
+    """The repository that tracks the project itself, which may be nested inside a larger workspace."""
+
+    if workspace_root:
+        return Path(workspace_root).expanduser().resolve()
+    return enclosing_repository(project_root) or project_root.resolve()
+
+
 def capture_git_dirty_paths(workspace_root: Path) -> tuple[str, list[str]]:
     if shutil.which("git") is None:
         return "unavailable", []
@@ -108,6 +124,8 @@ def build_workspace_side_effects(
         "enabled": True,
         "mode": mode,
         "workspace_root": str(workspace_root),
+        "scanned_repository": str(enclosing_repository(workspace_root) or "") if mode == "git" else "",
+        "untracked_scanned": False,
         "preexisting_dirty_count": len(before),
         "new_dirty_count": len(new_dirty),
         "allowed_new_dirty_count": len(allowed_new),
@@ -124,6 +142,8 @@ def unavailable_workspace_side_effects(workspace_root: Path, mode: str = "unavai
         "enabled": True,
         "mode": mode,
         "workspace_root": str(workspace_root),
+        "scanned_repository": str(enclosing_repository(workspace_root) or "") if mode == "git" else "",
+        "untracked_scanned": False,
         "preexisting_dirty_count": 0,
         "new_dirty_count": 0,
         "allowed_new_dirty_count": 0,

@@ -1,7 +1,7 @@
 # XUUnity Light Unity MCP Public Retro Registry
 
 Status: active public registry
-Last triage: 2026-12-27 (intake of RG-81..RG-86); previous 2026-11-26 (intake of RG-73..RG-80)
+Last triage: 2026-12-29 (intake of RG-87, RG-88); previous 2026-12-27 (intake of RG-81..RG-86)
 Current release: `v0.3.91`
 
 Update this file whenever a public-safe MCP retro is added, moved, renamed, or
@@ -42,6 +42,22 @@ own owner registries, not in this public table.
   implemented, applied, superseded, or retained only for history.
 - Prompt templates are listed separately and are not backlog items.
 
+## Intake 2026-12-29 (retro rows RG-87, RG-88, checked against `v0.3.92`)
+
+- One new public retro, the twin of a host-private chat retro from
+  2026-12-29 with project details removed:
+  - `2026-12-29_shader_errors_and_project_method_lane_chat_retro.md`
+    (RG-87, RG-88): two builds passed with a broken shader; a project test method
+    had no closed-Editor lane.
+- Both rows, and RG-81..RG-86, were fixed on 2026-12-29 and wait for a release.
+  RG-81, RG-83, RG-84, RG-85 and RG-86 had been seen again; RG-82 had not been
+  re-tested.
+
+| ID | Retro | Priority | Status | Finding and fix or next step |
+| --- | --- | --- | --- | --- |
+| RG-87 | Shader errors and method lane | P1 trust | fixed, unreleased | `succeeded` follows `BuildResult.Succeeded` only, so a shader that did not compile is not mentioned. Fix: `shader_check`, `shader_error_count`, `first_shader_error`. Found while testing: Unity repeats no shader error when it reuses player data, so that case reports no count. |
+| RG-88 | Shader errors and method lane | P2 coverage | fixed, unreleased | A project's static check method has no closed-Editor command; operators start Unity directly. Fix: `batch-run-method`. |
+
 ## Intake 2026-12-27 (retro rows RG-81..RG-86, checked against `v0.3.92`)
 
 - One new public retro, the twin of a host-private chat retro from
@@ -53,12 +69,12 @@ own owner registries, not in this public table.
 
 | ID | Retro | Priority | Status | Finding and fix or next step |
 | --- | --- | --- | --- | --- |
-| RG-81 | Long batch session | P1 trust | open | A script error ends as `unity_outcome: unknown` with an empty `top_actionable_error`; compact output drops `log_excerpt_hint`. Next: reuse `compile_error_lines_from_log` on this run's log and return `script_compile_failed`. |
-| RG-82 | Long batch session | P1 contract | open | With `--json-only` Unity's own "Aborting batchmode" text reaches stdout before the JSON, because the child inherits stdout. Next: redirect the child's stdout. |
-| RG-83 | Long batch session | P1 trust | open | `resolve_workspace_root` starts at the project's parent, so a project that is its own nested repository is never scanned while `new_dirty_count` says 0. Next: start at the project; add `scanned_repository` and `untracked_scanned: false`. |
-| RG-84 | Long batch session | P2 safety | open | A failed build leaves an earlier player at the output path without a warning. Next: `output_artifact` with `produced_by_this_run`. |
-| RG-85 | Long batch session | P2 clarity | open | Compact `result_file` can name a file that was never written. Next: `result_file_written`. |
-| RG-86 | Long batch session | P3 privacy | open | The cached licence verdict copies another project's probe log path into summaries. Next: cache age and basis only. |
+| RG-81 | Long batch session | P1 trust | fixed, unreleased | A script error ends as `unity_outcome: unknown` with an empty `top_actionable_error`; compact output drops `log_excerpt_hint`. Fix: `script_compile_failed` with the first compiler line and count, from this run's log only. |
+| RG-82 | Long batch session | P1 contract | fixed, unreleased | With `--json-only` Unity's own "Aborting batchmode" text reaches stdout before the JSON, because the child inherits stdout. Fix: The child's stdout goes to stderr. |
+| RG-83 | Long batch session | P1 trust | fixed, unreleased | `resolve_workspace_root` starts at the project's parent, so a project that is its own nested repository is never scanned while `new_dirty_count` says 0. Fix: The scan uses the repository that tracks the project; `scanned_repository`, `untracked_scanned`. |
+| RG-84 | Long batch session | P2 safety | fixed, unreleased | A failed build leaves an earlier player at the output path without a warning. Fix: `output_artifact` with `produced_by_this_run`. |
+| RG-85 | Long batch session | P2 clarity | fixed, unreleased | Compact `result_file` can name a file that was never written. Fix: `result_file_written`; an unchanged older result is ignored. |
+| RG-86 | Long batch session | P3 privacy | fixed, unreleased | The cached licence verdict copies another project's probe log path into summaries. Fix: Basis and age instead of another project's path. |
 
 ## Intake 2026-11-26 (retro rows RG-73..RG-80, checked against `v0.3.91`)
 

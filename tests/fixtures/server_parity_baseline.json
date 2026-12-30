@@ -135,7 +135,7 @@
       "request-scenario-run-and-wait",
       "batch-compile"
     ],
-    "root_command_count": 77,
+    "root_command_count": 78,
     "root_commands": [
       "setup-plan",
       "setup-apply",
@@ -211,6 +211,7 @@
       "test-results-table",
       "batch-test-framework-version-regression",
       "batch-build-player",
+      "batch-run-method",
       "artifact-probe",
       "sdk-generated-diff-guard",
       "maintenance-prune"

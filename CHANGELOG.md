@@ -2,8 +2,48 @@
 
 ## Unreleased
 
+### Added
+
+- `batch-run-method --method Namespace.Type.Method` runs one static editor
+  method of the project in a closed-Editor batch process, with the same
+  licence check, lock handling, timeout, log, side-effect scan and terminal
+  record as the other batch helpers. `--method-arg` passes arguments,
+  `--log-pattern` returns matching log lines, and `--method-exits-editor`
+  leaves out `-quit` for methods that call `EditorApplication.Exit` themselves.
+  A missing method, an exception and a non-zero exit code each give a
+  `top_actionable_error`.
+- `batch-build-player` reports shader errors, which Unity does not count as a
+  failed build: `shader_check`, `shader_error_count` and `first_shader_error`.
+  `succeeded` is unchanged. When Unity reuses unchanged player data it repeats
+  no shader error, so the answer then says `skipped_player_data_unchanged`
+  instead of `0`.
+- Build summaries carry `output_artifact` (`path`, `exists`, `modified_utc`,
+  `produced_by_this_run`), so an old player left at the output path by a failed
+  build is not taken for the new one.
+
 ### Fixed
 
+- A batch run that stopped on C# errors ended as `unity_outcome: unknown` with
+  no reason in the compact answer. It now ends as `script_compile_failed` with
+  the first compiler line in `top_actionable_error` and `first_compile_error`,
+  plus `compile_error_count`. Only the log written by this run is read.
+- Unity's own text (`Aborting batchmode ...`) could reach stdout before the
+  JSON answer. The child's stdout now goes to stderr.
+- `result_file` could name a file that was never written, and a result left by
+  an earlier run at a custom `--result-file` was read as this run's. Answers
+  now carry `result_file_written`, and an unchanged older file is ignored.
+- The side-effect scan started at the project's parent folder, so a project
+  that is its own nested repository was never scanned while the answer said 0
+  new files. The scan now uses the repository that tracks the project and
+  reports `scanned_repository` and `untracked_scanned`.
+- A licence verdict shared between projects carried the other project's probe
+  log path. It now carries `batchmode_probe_basis` and
+  `batchmode_probe_age_seconds` instead.
+- `unity_batch_started` was emitted before the process existed. It now follows
+  a successful start and has a `process_id`; a Unity that cannot be started
+  ends as `unity_batch_launch_failed` with one terminal record.
+- The terminal record of a build had no `warning_count`; it now uses the build
+  report's `total_warnings`.
 - The `ensure-ready --open-editor` compile preflight compiled every target of
   the build-config matrix from the project's active target, so a project could
   be refused with `editor_open_refused_compile_red` on errors the GUI open never
