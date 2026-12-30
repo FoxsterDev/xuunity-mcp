@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## 0.3.93
+
+Release tag: `v0.3.93`
+
+Current Git UPM install URL:
+
+```text
+https://github.com/FoxsterDev/xuunity-mcp.git?path=/packages/com.xuunity.light-mcp#v0.3.93
+```
+
+A batch run that stopped on C# compile errors ended as `unknown` with no
+reason, and the editor-open compile preflight could refuse a project for errors
+in a build target the editor was not going to open. Failed batch runs now name
+the first compile error, report shader errors and stale build outputs, and the
+preflight compiles only the active build target. A new `batch-run-method` runs
+one static editor method of a closed project with the same checks as the other
+batch helpers.
+
+### Changed
+
+- Released `v0.3.93` package metadata, server metadata, package manifests, and Git UPM examples.
+- Only the host server, its tests and the docs changed; the Unity package (C#)
+  is the same as in `v0.3.92`.
+
 ### Added
 
 - `batch-run-method --method Namespace.Type.Method` runs one static editor
